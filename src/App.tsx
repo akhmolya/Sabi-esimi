@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { AnimatePresence, MotionConfig, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Award, Check, ChevronRight, CircleUserRound,
   Compass, Heart, House, Languages, LogOut, MessageCircle, Moon, Pencil, Plus, Search,
@@ -16,10 +16,15 @@ const stageKeys: Record<string, string> = {
 
 function ArchivePage({ names }: { names: NameCard[] }) {
   const { t } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   return <div className="page-stack">
     <PageHeading eyebrow={t('archive')} title={t('archive')} />
     <Link className="back-link" to="/names"><ArrowLeft size={17} />{t('allNames')}</Link>
-    {names.length ? <div className="name-grid">{names.map((name) => <NameCardView key={name.id} name={name} />)}</div>
+    {names.length ? <motion.div className="name-grid" initial="hidden" animate="show" variants={{
+      hidden: {}, show: { transition: { staggerChildren: reducedMotion ? 0 : .05 } },
+    }}>{names.map((name) => <motion.div key={name.id}
+      variants={{ hidden: { opacity: 0, y: reducedMotion ? 0 : 8 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 220, damping: 24 } } }}>
+      <NameCardView name={name} /></motion.div>)}</motion.div>
       : <EmptyPage text={t('archiveEmpty')} />}
   </div>
 }
@@ -37,6 +42,45 @@ const defaultFamilySettings: FamilySettings = {
   runoff_start: '2026-12-17', runoff_end: '2026-12-20', emergency_stage: null,
 }
 const FamilySettingsContext = createContext<FamilySettings>(defaultFamilySettings)
+type AnimationPreferences = {
+  reducedMotion: boolean
+  forceAnimations: boolean
+  setForceAnimations: (enabled: boolean) => void
+}
+const AnimationPreferencesContext = createContext<AnimationPreferences>({
+  reducedMotion: false, forceAnimations: false, setForceAnimations: () => undefined,
+})
+
+function useAnimationPreferences() {
+  return useContext(AnimationPreferencesContext)
+}
+
+function AnimatedNumber({ value, replayKey = 0 }: { value: number; replayKey?: number }) {
+  const { reducedMotion } = useAnimationPreferences()
+  const count = useSpring(0, { stiffness: 75, damping: 20, mass: 0.8 })
+  const rounded = useTransform(count, (latest) => Math.round(latest))
+  useEffect(() => {
+    if (reducedMotion) { count.set(value); return }
+    count.set(0)
+    const frame = window.requestAnimationFrame(() => count.set(value))
+    return () => window.cancelAnimationFrame(frame)
+  }, [count, reducedMotion, replayKey, value])
+  return reducedMotion ? <>{value}</> : <motion.span>{rounded}</motion.span>
+}
+
+function LetterName({ name, layoutId, heading = false }: { name: string; layoutId?: string; heading?: boolean }) {
+  const { reducedMotion } = useAnimationPreferences()
+  const Tag = heading ? motion.h1 : motion.span
+  return <Tag layoutId={layoutId} className={heading ? undefined : 'name-title'}>
+    {reducedMotion ? name : Array.from(name).map((letter, index) =>
+      <motion.span key={`${index}-${letter}`} className="name-letter"
+        initial={{ opacity: 0, y: 7 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 240, damping: 21, delay: Math.min(index * 0.025, 0.35) }}>
+        {letter === ' ' ? '\u00a0' : letter}
+      </motion.span>)}
+  </Tag>
+}
 
 function useFamilyAuth() {
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -77,13 +121,42 @@ function useFamilyAuth() {
   return { profile, setProfile, loading }
 }
 
-function YurtMark({ small = false }: { small?: boolean }) {
+function YurtMark({ small = false, animated = false }: { small?: boolean; animated?: boolean }) {
   return (
     <svg className={small ? 'yurt-mark yurt-mark--small' : 'yurt-mark'} viewBox="0 0 100 76" aria-hidden="true">
-      <path d="M13 57a37 37 0 0 1 74 0M22 57a28 28 0 0 1 56 0M32 57a18 18 0 0 1 36 0M50 8v49M25 25l25 32 25-32M13 57h74M50 57V24" />
-      <path d="M37 67h26M43 72h14" />
+      {animated ? <>
+        <motion.path d="M13 57a37 37 0 0 1 74 0M22 57a28 28 0 0 1 56 0M32 57a18 18 0 0 1 36 0M50 8v49M25 25l25 32 25-32M13 57h74M50 57V24"
+          initial={{ pathLength: 0 }} animate={{ pathLength: 1 }}
+          transition={{ type: 'spring', stiffness: 18, damping: 9, delay: .2 }} />
+        <motion.path d="M37 67h26M43 72h14" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }}
+          transition={{ type: 'spring', stiffness: 22, damping: 10, delay: .75 }} />
+      </> : <>
+        <path d="M13 57a37 37 0 0 1 74 0M22 57a28 28 0 0 1 56 0M32 57a18 18 0 0 1 36 0M50 8v49M25 25l25 32 25-32M13 57h74M50 57V24" />
+        <path d="M37 67h26M43 72h14" />
+      </>}
     </svg>
   )
+}
+
+function LoadingScreen() {
+  const { reducedMotion } = useAnimationPreferences()
+  return <div className="loading-screen">
+    <motion.div className="loading-mark" animate={reducedMotion ? undefined : { y: [0, -4, 0] }}
+      transition={{ type: 'spring', stiffness: 130, damping: 12, repeat: Infinity, repeatDelay: .18 }}>
+      <YurtMark />
+    </motion.div>
+    <SkeletonLine className="skeleton-line--long" />
+    <SkeletonLine className="skeleton-line--short" />
+  </div>
+}
+
+function SkeletonLine({ className = '' }: { className?: string }) {
+  const { reducedMotion } = useAnimationPreferences()
+  return <span className={`skeleton-line ${className}`}>
+    <motion.i className="skeleton-line-shine" initial={{ x: '-110%' }}
+      animate={reducedMotion ? { x: 0 } : { x: '170%' }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 45, damping: 12, repeat: Infinity, repeatDelay: .35 }} />
+  </span>
 }
 
 function Relations({ value, onChange }: { value: Relation; onChange: (value: Relation) => void }) {
@@ -112,6 +185,7 @@ function AuthScreen({ setup = false, initialDisplayName = '', initialRelation = 
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [welcomeOpen, setWelcomeOpen] = useState(false)
   const { token = '' } = useParams()
   const location = useLocation()
   const invite = location.pathname.startsWith('/join/')
@@ -153,7 +227,9 @@ function AuthScreen({ setup = false, initialDisplayName = '', initialRelation = 
           email: `${login.trim()}@sabige.local`, password,
         })
         if (signInError) throw signInError
-        navigate('/', { replace: true })
+        if (invite) {
+          setWelcomeOpen(true)
+        } else navigate('/', { replace: true })
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: `${login.trim()}@sabige.local`, password,
@@ -167,6 +243,8 @@ function AuthScreen({ setup = false, initialDisplayName = '', initialRelation = 
       setBusy(false)
     }
   }
+
+  if (welcomeOpen) return <YurtWelcome onDone={() => navigate('/', { replace: true })} />
 
   return (
     <main className="auth-page">
@@ -216,16 +294,38 @@ function AuthScreen({ setup = false, initialDisplayName = '', initialRelation = 
 }
 
 function Protected({ children, profile, loading }: { children: ReactNode; profile: Profile | null; loading: boolean }) {
-  if (loading) return <div className="loading-screen"><YurtMark /><span>…</span></div>
+  if (loading) return <LoadingScreen />
   if (!profile || profile.is_disabled) return <Navigate to="/login" replace />
   return <>{children}</>
+}
+
+function YurtWelcome({ onDone }: { onDone?: () => void }) {
+  const { t } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
+  useEffect(() => {
+    if (!onDone) return
+    const timer = window.setTimeout(onDone, 1800)
+    return () => window.clearTimeout(timer)
+  }, [onDone])
+  return <main className="yurt-welcome" aria-live="polite">
+    <motion.div className="yurt-welcome-door yurt-welcome-door--left"
+      initial={{ x: 0 }} animate={{ x: reducedMotion ? 0 : '-105%' }}
+      transition={{ type: 'spring', stiffness: 90, damping: 20 }} />
+    <motion.div className="yurt-welcome-door yurt-welcome-door--right"
+      initial={{ x: 0 }} animate={{ x: reducedMotion ? 0 : '105%' }}
+      transition={{ type: 'spring', stiffness: 90, damping: 20 }} />
+    <motion.div className="yurt-welcome-content" initial={{ opacity: 0, scale: reducedMotion ? 1 : .96 }}
+      animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring', stiffness: 150, damping: 20 }}>
+      <YurtMark /><span className="eyebrow">{t('invited')}</span><h1>{t('welcomeFamily')}</h1>
+    </motion.div>
+  </main>
 }
 
 function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profile: Profile) => void }) {
   const { t } = useTranslation()
   const location = useLocation()
   const navigate = useNavigate()
-  const reducedMotion = useReducedMotion()
+  const { reducedMotion, forceAnimations, setForceAnimations } = useAnimationPreferences()
   const [names, setNames] = useState<NameCard[]>([])
   const [events, setEvents] = useState<Array<{ id: string; text: string; created_at: string }>>([])
   const [stage, setStage] = useState('upcoming')
@@ -264,7 +364,7 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
       const subject = event.subject as unknown as { name: string } | null
       const relation = actor ? t(relationKeys[relations.indexOf(actor.relation)]) : ''
       const eventText = event.event_type === 'name_added'
-        ? t('activityNameAdded', { name: actor?.display_name ?? '', relation, childName: subject?.name ?? '' })
+        ? t('activityNameAdded', { name: actor?.display_name ?? '', childName: subject?.name ?? '' })
         : event.event_type === 'comment_added'
           ? t('activityCommentAdded', { name: actor?.display_name ?? '', relation, childName: subject?.name ?? '' })
           : t('activityUpdate')
@@ -341,7 +441,7 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
   const path = location.pathname
   const detailMatch = path.match(/^\/names\/([^/]+)$/)
   const activeTab = path.startsWith('/names') || path === '/archive' ? 'names' : path.startsWith('/compare') ? 'compare'
-    : path.startsWith('/profile') || path.startsWith('/settings') ? 'profile' : 'home'
+    : path.startsWith('/profile') || path.startsWith('/settings') || path.startsWith('/dev') ? 'profile' : 'home'
   const phaseLabel = stageKeys[stage] ? t(stageKeys[stage]) : t('collect')
   const stageLinks = stage === 'collect' || stage === 'upcoming' ? '/names' : stage === 'shortlist' ? '/compare'
     : stage === 'final' || stage === 'runoff' ? '/final' : '/results'
@@ -351,7 +451,7 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
   }
   const deadlineDate = endDateKey[stage] ? familySettings[endDateKey[stage]] : ''
   const stageEnd = deadlineDate ? new Date(`${deadlineDate}T00:00:00+05:00`) : null
-  const transition = reducedMotion ? { duration: 0.15 } : { type: 'spring' as const, stiffness: 220, damping: 26 }
+  const transition = reducedMotion ? { duration: 0.01 } : { type: 'spring' as const, stiffness: 220, damping: 26 }
   const selectedName = detailMatch ? names.find((name) => name.id === detailMatch[1]) : undefined
 
   return (
@@ -368,9 +468,10 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
         </div>
       </header>
       <main className="main-content">
-        <AnimatePresence mode="wait">
-          <motion.div key={path} initial={{ opacity: 0, y: reducedMotion ? 0 : 9 }}
-            animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={transition}>
+        <AnimatePresence mode="sync">
+          <motion.div key={path} initial={{ opacity: 0, x: reducedMotion ? 0 : 12, y: reducedMotion ? 0 : 5 }}
+            animate={{ opacity: 1, x: 0, y: 0 }} exit={{ opacity: 0, x: reducedMotion ? 0 : -8 }}
+            transition={transition} className="route-transition">
             {path === '/' && <HomePage profile={profile} names={names} events={events} stage={stage}
               stageLabel={phaseLabel} stageLink={stageLinks} stageEnd={stageEnd}
               onSuggest={() => setModal(true)} />}
@@ -389,9 +490,11 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
               ? <SettingsPage onNotice={flash} onSettings={(updated) => {
                 setFamilySettings(updated)
                 void refresh()
-              }} />
+              }} forceAnimations={forceAnimations} onForceAnimations={setForceAnimations} />
               : <Navigate to="/" replace />)}
-            {!['/', '/names', '/archive', '/compare', '/final', '/results', '/profile', '/settings'].includes(path) && !detailMatch &&
+            {path === '/dev/animations' && (profile.is_organizer
+              ? <AnimationLab /> : <Navigate to="/" replace />)}
+            {!['/', '/names', '/archive', '/compare', '/final', '/results', '/profile', '/settings', '/dev/animations'].includes(path) && !detailMatch &&
               <EmptyPage text={t('noNames')} />}
           </motion.div>
         </AnimatePresence>
@@ -409,7 +512,8 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
         ))}
       </nav>
       <AnimatePresence>{notice && <motion.div className="toast" initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="status">{notice}</motion.div>}</AnimatePresence>
+        animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={transition}
+        role="status">{notice}</motion.div>}</AnimatePresence>
       {modal && <SuggestModal stage={stage} onClose={() => setModal(false)}
         onSubmitted={() => { setModal(false); void refresh(); flash(t('saved')) }} />}
     </div></FamilySettingsContext.Provider>
@@ -428,9 +532,16 @@ function StageWheel({ stage }: { stage: string }) {
   const stages = ['collect', 'shortlist', 'final', 'decision']
   const index = Math.max(0, stages.indexOf(stage === 'runoff' ? 'final' : stage))
   const { t } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   return <div className="stage-wheel" aria-label={t('stageProgress', { current: index + 1 })}>
+    <div className="stage-wheel-segments" aria-hidden="true">
+      {stages.map((item, segment) => <motion.i key={item}
+        initial={{ opacity: 0, scale: reducedMotion ? 1 : .5 }}
+        animate={{ opacity: reducedMotion ? .8 : segment <= index ? 1 : .22, scale: reducedMotion ? 1 : segment <= index ? 1 : .82 }}
+        transition={{ type: 'spring', stiffness: 190, damping: 17, delay: reducedMotion ? 0 : segment * .06 }} />)}
+    </div>
     <YurtMark />
-    <div className="stage-wheel-caption">{index + 1}<span> / 4</span></div>
+    <div className="stage-wheel-caption"><AnimatedNumber value={index + 1} /><span> / 4</span></div>
   </div>
 }
 
@@ -440,6 +551,7 @@ function HomePage({ profile, names, events, stage, stageLabel, stageLink, stageE
   onSuggest: () => void
 }) {
   const { t, i18n } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   const top = names.filter((name) => !name.archived).sort((a, b) => b.average_rating - a.average_rating).slice(0, 5)
   const unrated = names.filter((name) => !name.archived && !name.my_rating).length
   const [now, setNow] = useState<number | null>(null)
@@ -467,24 +579,35 @@ function HomePage({ profile, names, events, stage, stageLabel, stageLink, stageE
               : stage === 'decision' ? t('results') : t('ballot')}
             <ArrowRight size={18} /></Link>}
       </div>
-      {daysUntilEnd !== null && <div className="stage-date"><span>{t('daysLeft')}</span><strong>{daysUntilEnd}</strong><small>{t('days')}</small></div>}
-      <div className="stage-progress"><i style={{ width: `${stage === 'collect' ? 28 : stage === 'shortlist' ? 54 : stage === 'final' ? 78 : 100}%` }} /></div>
+      {daysUntilEnd !== null && <div className="stage-date"><span>{t('daysLeft')}</span><strong><AnimatedNumber value={daysUntilEnd} /></strong><small>{t('days')}</small></div>}
+      <div className="stage-progress"><motion.i initial={{ scaleX: 0 }}
+        animate={{ scaleX: (stage === 'collect' ? 28 : stage === 'shortlist' ? 54 : stage === 'final' ? 78 : 100) / 100 }}
+        transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 100, damping: 20 }} /></div>
     </section>
     <OrnamentLine />
     <section className="content-section">
       <div className="section-heading"><div><span className="eyebrow">{t('familyChoice')}</span><h2>{t('featured')}</h2></div>
         <Link className="subtle-link" to="/names">{t('allNames')} <ChevronRight size={17} /></Link></div>
-      {top.length ? <div className="leader-list">{top.map((name, index) => <Link className="leader-row" to={`/names/${name.id}`} key={name.id}>
+      {top.length ? <motion.div className="leader-list" initial="hidden" animate="show" variants={{
+        hidden: {}, show: { transition: { staggerChildren: reducedMotion ? 0 : .05 } },
+      }}>{top.map((name, index) => <motion.div key={name.id} variants={{
+        hidden: { opacity: 0, y: reducedMotion ? 0 : 8 },
+        show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 220, damping: 24 } },
+      }} whileHover={reducedMotion ? undefined : { x: 4 }} transition={{ type: 'spring', stiffness: 260, damping: 22 }}>
+      <Link className="leader-row" to={`/names/${name.id}`}>
         <span className="leader-rank">{String(index + 1).padStart(2, '0')}</span><span className="leader-name">{name.name}</span>
         <span className="leader-score"><Star size={15} fill="currentColor" />{name.average_rating.toFixed(1)}</span>
-        <ChevronRight className="leader-arrow" size={18} /></Link>)}</div>
+        <ChevronRight className="leader-arrow" size={18} /></Link></motion.div>)}</motion.div>
         : <EmptyPage text={t('noNames')} compact />}
     </section>
     <section className="activity-section">
       <div className="section-heading"><div><span className="eyebrow">{t('liveFeed')}</span><h2>{t('activity')}</h2></div><span className="live-dot" /></div>
-      {events.length ? <div className="activity-list">{events.slice(0, 5).map((event) => <div className="activity-item" key={event.id}>
+      {events.length ? <div className="activity-list"><AnimatePresence initial={false}>{events.slice(0, 5).map((event) => <motion.div className="activity-item" key={event.id}
+        initial={{ opacity: 0, y: reducedMotion ? 0 : -12 }} animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: reducedMotion ? 0 : -8 }}
+        transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 220, damping: 24 }}>
         <span className="activity-marker" /><p>{event.text}</p><time>{new Intl.DateTimeFormat(i18n.language === 'ru' ? 'ru-KZ' : 'kk-KZ', { hour: '2-digit', minute: '2-digit' }).format(new Date(event.created_at))}</time>
-      </div>)}</div> : <p className="muted small-copy">{t('noEvents')}</p>}
+      </motion.div>)}</AnimatePresence></div> : <p className="muted small-copy">{t('noEvents')}</p>}
     </section>
     {unrated > 0 && <Link className="nudge-card" to="/names"><span><Award size={21} /></span><strong>{t('unrated', { count: unrated })}</strong><ArrowRight size={18} /></Link>}
   </div>
@@ -497,13 +620,17 @@ function EmptyPage({ text, compact = false }: { text: string; compact?: boolean 
 function NameCardView({ name }: { name: NameCard }) {
   const { t } = useTranslation()
   const familySettings = useContext(FamilySettingsContext)
-  return <Link to={`/names/${name.id}`} className="name-card">
-    <div className="name-card-top"><motion.span layoutId={`family-name-${name.id}`} className="name-title">{name.name}</motion.span><span className="rating-badge"><Star size={14} fill="currentColor" />{name.average_rating.toFixed(1)}</span></div>
-    <p className="name-full">{t('fullName', { name: name.name, father: familySettings.father_name })}</p><span className="name-family">{t('surname', { family: familySettings.family_name })}</span>
+  const { reducedMotion } = useAnimationPreferences()
+  return <motion.div className="name-card-motion" whileHover={reducedMotion ? undefined : { y: -3 }}
+    whileTap={reducedMotion ? undefined : { scale: .99 }}
+    transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 240, damping: 20 }}>
+  <Link to={`/names/${name.id}`} className="name-card">
+    <div className="name-card-top"><LetterName name={name.name} layoutId={`family-name-${name.id}`} /><span className="rating-badge"><Star size={14} fill="currentColor" />{name.average_rating.toFixed(1)}</span></div>
+    <p className="name-full">{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
     <div className="name-card-bottom"><span className="author-tag">{name.author_name} · {t(relationKeys[relations.indexOf(name.author_relation)])}</span>
       <span className="rating-count">{name.my_rating && <span className="rated-mark"><Check size={13} />{t('youRated')}</span>}
         <MessageCircle size={14} />{name.comment_count}</span></div>
-  </Link>
+  </Link></motion.div>
 }
 
 function NamesPage({ names, allCount, search, setSearch, sort, setSort, showMyNames, setShowMyNames, onSuggest, stage }: {
@@ -512,6 +639,7 @@ function NamesPage({ names, allCount, search, setSearch, sort, setSort, showMyNa
   onSuggest: () => void; stage: string
 }) {
   const { t } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   const canSuggest = stage === 'collect'
   return <div className="page-stack">
     <PageHeading eyebrow={t('nameCountLabel', { count: allCount })} title={t('allNames')} action={<div className="heading-actions">
@@ -526,15 +654,17 @@ function NamesPage({ names, allCount, search, setSearch, sort, setSort, showMyNa
       <button className={`filter-button ${showMyNames ? 'is-selected' : ''}`} onClick={() => setShowMyNames(!showMyNames)}>{t('myNames')}</button>
     </div>
     {names.length ? <motion.div className="name-grid" initial="hidden" animate="show" variants={{
-      hidden: {}, show: { transition: { staggerChildren: 0.05 } },
+      hidden: {}, show: { transition: { staggerChildren: reducedMotion ? 0 : 0.05 } },
     }}>{names.map((name) => <motion.div key={name.id} variants={{
-      hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 },
+      hidden: { opacity: 0, y: reducedMotion ? 0 : 8 },
+      show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 220, damping: 24 } },
     }}><NameCardView name={name} /></motion.div>)}</motion.div> : <EmptyPage text={t('noNames')} />}
   </div>
 }
 
 function SuggestModal({ stage, onClose, onSubmitted }: { stage: string; onClose: () => void; onSubmitted: () => void }) {
   const { t } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   const familySettings = useContext(FamilySettingsContext)
   const [name, setName] = useState('')
   const [why, setWhy] = useState('')
@@ -552,12 +682,14 @@ function SuggestModal({ stage, onClose, onSubmitted }: { stage: string; onClose:
     onSubmitted()
   }
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <motion.section className="modal-card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}>
+    <motion.section className="modal-card" initial={{ opacity: 0, y: reducedMotion ? 0 : 14 }} animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: reducedMotion ? 0 : 8 }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 190, damping: 22 }}>
       <div className="modal-heading"><div><span className="eyebrow">{t('addToFamily')}</span><h2>{t('suggestName')}</h2></div>
         <button className="icon-button" onClick={onClose} aria-label={t('cancel')}><X size={20} /></button></div>
       <form className="modal-form" onSubmit={(event) => void submit(event)}>
         <label>{t('namePlaceholder')}<input required value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={60} /></label>
-        <div className="preview-name"><span>{t('fullNameLabel')}</span><strong>{t('fullName', { name: name || '…', father: familySettings.father_name })}</strong></div>
+        <div className="preview-name"><span>{t('fullNameLabel')}</span><strong>{t('fullName', { name: name || '…', father: familySettings.father_name, family: familySettings.family_name })}</strong></div>
         <label>{t('reason')}<textarea required value={why} onChange={(e) => setWhy(e.target.value)} maxLength={200} placeholder={t('reasonPlaceholder')} />
           <span className="character-count">{why.length}/200</span></label>
         <label>{t('meaning')} <span className="optional">{t('optional')}</span><textarea value={meaning} onChange={(e) => setMeaning(e.target.value)} maxLength={250} /></label>
@@ -696,7 +828,7 @@ function NameDetailPage({ name, profile, onNotice }: {
     <Link className="back-link" to="/names"><ArrowLeft size={17} />{t('allNames')}</Link>
     <section className="name-hero">
       <span className="eyebrow">{t('orphan')}: {name.author_name} · {t(relationKeys[relationIndex])}</span>
-      <motion.h1 layoutId={`family-name-${name.id}`}>{name.name}</motion.h1><p>{t('fullName', { name: name.name, father: familySettings.father_name })}</p><small>{t('surname', { family: familySettings.family_name })}</small>
+      <LetterName heading name={name.name} layoutId={`family-name-${name.id}`} /><p>{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
       <div className="name-meta"><span><Star size={16} fill="currentColor" />{name.average_rating.toFixed(1)} · {name.rating_count}</span><span>{name.comment_count} {t('comments').toLocaleLowerCase()}</span></div>
     </section>
     <section className="detail-panel"><span className="eyebrow">{t('reason')}</span><p className="detail-why">{name.why}</p>
@@ -715,7 +847,9 @@ function NameDetailPage({ name, profile, onNotice }: {
     <section className="detail-panel rating-panel"><div><span className="eyebrow">{t('rating')}</span><p className="muted">{t('ratingGuidance')}</p></div>
       <div className="ornament-rating" role="group" aria-label={t('rating')}>{[1, 2, 3, 4, 5].map((value) =>
         <button key={value} className={value <= rating ? 'is-filled' : ''} aria-label={`${value}`}
-          aria-pressed={rating === value} onClick={() => void rate(value)}><span>◇</span></button>)}</div></section>
+          aria-pressed={rating === value} onClick={() => void rate(value)}><motion.span
+            animate={{ scale: value <= rating ? [1, 1.28, 1] : 1, opacity: value <= rating ? 1 : .62 }}
+            transition={{ type: 'spring', stiffness: 280, damping: 15 }}>◇</motion.span></button>)}</div></section>
     <section className="detail-panel chart-panel"><div className="section-heading"><h2>{t('ratingHistory')}</h2></div>
       {weekly.length ? <div className="rating-chart">{weekly.map((item) => <div className="rating-bar-column" key={item.week_start}>
         <span>{item.average_rating.toFixed(1)}</span><i style={{ height: `${Math.max(8, item.average_rating / maxAverage * 100)}%` }} />
@@ -752,14 +886,17 @@ function NameDetailPage({ name, profile, onNotice }: {
 function ComparePage({ onNotice }: { onNotice: (text: string) => void }) {
   const { t } = useTranslation()
   const familySettings = useContext(FamilySettingsContext)
+  const { reducedMotion } = useAnimationPreferences()
   const [pair, setPair] = useState<[NameCard, NameCard] | null>(null)
   const [remaining, setRemaining] = useState(10)
   const [busy, setBusy] = useState(false)
+  const [leavingId, setLeavingId] = useState('')
   const next = useCallback(async () => {
     if (!supabase) return
     const { data, error } = await supabase.rpc('next_comparison')
-    if (error) { onNotice(error.message); return }
+    if (error) { setLeavingId(''); onNotice(error.message); return }
     const payload = data as { names?: NameCard[]; remaining?: number } | null
+    setLeavingId('')
     setPair(payload?.names?.length === 2 ? [payload.names[0], payload.names[1]] : null)
     setRemaining(payload?.remaining ?? 0)
   }, [onNotice])
@@ -772,28 +909,42 @@ function ComparePage({ onNotice }: { onNotice: (text: string) => void }) {
       p_winner_id: winner.id,
       p_loser_id: pair.find((name) => name.id !== winner.id)?.id,
     })
-    setBusy(false)
-    if (error) { onNotice(error.message); return }
+    if (error) { setBusy(false); onNotice(error.message); return }
     setRemaining((value) => Math.max(0, value - 1))
-    void next()
+    setLeavingId(winner.id)
+    window.setTimeout(() => {
+      void next().finally(() => setBusy(false))
+    }, reducedMotion ? 0 : 520)
   }
   return <div className="page-stack compare-page">
     <PageHeading eyebrow={t('shortlist')} title={t('compareTitle')} />
     <div className="compare-intro"><p className="muted">{t('compareIntro')}</p>
       <span>{t('remaining', { count: remaining })}</span></div>
-    {pair ? <div className="compare-cards">{pair.map((name) => <motion.button key={name.id} className="compare-card"
-      whileTap={{ scale: 0.98 }} drag="x" dragConstraints={{ left: 0, right: 0 }}
+    {pair ? <AnimatePresence mode="wait"><motion.div className="compare-cards" key={pair.map((name) => name.id).join('-')}
+      initial={{ opacity: 0, y: reducedMotion ? 0 : 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reducedMotion ? 0 : -8 }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 180, damping: 22 }}>
+      {pair.map((name, index) => <motion.button key={name.id} className="compare-card"
+      whileTap={reducedMotion ? undefined : { scale: 0.98 }}
+      animate={leavingId ? name.id === leavingId
+        ? { y: reducedMotion ? 0 : -20, scale: reducedMotion ? 1 : 1.04, opacity: 0 }
+        : { x: reducedMotion ? 0 : index === 0 ? -110 : 110, rotate: reducedMotion ? 0 : index === 0 ? -5 : 5, opacity: 0 }
+        : { x: 0, y: 0, rotate: 0, opacity: 1, scale: 1 }}
+      whileHover={reducedMotion || leavingId ? undefined : { y: -4 }}
+      transition={{ type: 'spring', stiffness: 190, damping: 20 }}
+      drag={reducedMotion ? false : 'x'} dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={reducedMotion ? 0 : .18}
       onDragEnd={(_, info) => {
         if (Math.abs(info.offset.x) > 85) {
           void choose(info.offset.x > 0 ? name : pair.find((item) => item.id !== name.id)!)
         }
       }}
-      onClick={() => void choose(name)} disabled={busy}>
+      onClick={() => void choose(name)} disabled={busy || Boolean(leavingId)}>
       <span className="eyebrow">{t('nameLabel')}</span>
-      <strong>{name.name}</strong><span className="compare-full">{t('fullName', { name: name.name, father: familySettings.father_name })}</span>
-      <span className="compare-family">{t('surname', { family: familySettings.family_name })}</span><span className="compare-hint">{t('compareHint')} <ArrowRight size={16} /></span>
-    </motion.button>)}</div> : <EmptyPage text={t('noPairs')} />}
-    <button className="button button--quiet skip-button" onClick={() => void next()}><ArrowDownUp size={17} />{t('skip')}</button>
+      <strong>{name.name}</strong><span className="compare-full">{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</span>
+      <span className="compare-hint">{t('compareHint')} <ArrowRight size={16} /></span>
+    </motion.button>)}</motion.div></AnimatePresence> : <EmptyPage text={t('noPairs')} />}
+    <button className="button button--quiet skip-button" disabled={busy || Boolean(leavingId)}
+      onClick={() => void next()}><ArrowDownUp size={17} />{t('skip')}</button>
     <p className="compare-note">{t('compareGuidance')}</p>
   </div>
 }
@@ -833,7 +984,7 @@ function FinalPage({ onNotice }: { onNotice: (text: string) => void }) {
     <div className="ballot-list">{finalists.map((name) =>
       <button className={`ballot-option ${selected === name.id ? 'is-selected' : ''}`} key={name.id} onClick={() => setSelected(name.id)}>
         <span className="radio-mark">{selected === name.id && <Check size={16} />}</span>
-        <span><strong>{name.name}</strong><small>{t('fullName', { name: name.name, father: familySettings.father_name })}</small></span><ChevronRight size={18} />
+        <span><strong>{name.name}</strong><small>{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</small></span><ChevronRight size={18} />
       </button>)}</div>
     <button className="button button--primary ballot-submit" disabled={!selected || busy} onClick={() => void submit()}>
       {voted ? t('voted') : t('castVote')}<ArrowRight size={18} /></button>
@@ -844,31 +995,40 @@ function FinalPage({ onNotice }: { onNotice: (text: string) => void }) {
 
 function FinalReveal({ name, fullName, author, onSkip }: { name: string; fullName: string; author: string; onSkip: () => void }) {
   const { t } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   const letters = Array.from(name)
   return <motion.div className="final-reveal" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-    transition={{ duration: 0.7 }} role="dialog" aria-modal="true" aria-label={t('familyDecision')}>
-    <button className="reveal-skip" onClick={onSkip}>{t('skip')}</button>
+    transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 100, damping: 20 }}
+    role="dialog" aria-modal="true" aria-label={t('familyDecision')}>
+    <button className="reveal-skip" onClick={onSkip}>{t('revealSkip')}</button>
     <div className="reveal-ornament reveal-ornament--top" aria-hidden="true" />
-    <motion.div className="reveal-mark" initial={{ opacity: 0, scale: .88 }} animate={{ opacity: 1, scale: 1 }}
-      transition={{ delay: .45, duration: 1.15 }}>
-      <YurtMark />
+    <motion.div className="reveal-mark" initial={{ opacity: 0, scale: reducedMotion ? 1 : .88 }} animate={{ opacity: 1, scale: 1 }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 110, damping: 18, delay: .15 }}>
+      <YurtMark animated={!reducedMotion} />
     </motion.div>
-    <motion.div className="reveal-lines" initial={{ scaleX: 0, opacity: 0 }} animate={{ scaleX: 1, opacity: 1 }}
-      transition={{ delay: 1.7, duration: .8 }} />
+    <motion.div className="reveal-lines" initial={{ scaleX: reducedMotion ? 1 : 0, opacity: 0 }}
+      animate={{ scaleX: 1, opacity: 1 }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 100, damping: 18, delay: 1 }} />
     <motion.div className="reveal-letters" initial="hidden" animate="show"
-      variants={{ hidden: {}, show: { transition: { delayChildren: 2.15, staggerChildren: .09 } } }}>
+      variants={{ hidden: {}, show: { transition: { delayChildren: reducedMotion ? 0 : 1.35, staggerChildren: reducedMotion ? 0 : .075 } } }}>
       {letters.map((letter, index) => <motion.span key={`${index}-${letter}`}
-        variants={{ hidden: { opacity: 0, y: 13 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 190, damping: 15 } } }}>
+        variants={{ hidden: { opacity: 0, y: reducedMotion ? 0 : 13 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 190, damping: 17 } } }}>
         {letter === ' ' ? '\u00a0' : letter}
       </motion.span>)}
     </motion.div>
-    <motion.p className="reveal-full-name" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 4.05, duration: .8 }}>{fullName}</motion.p>
+    <motion.p className="reveal-full-name" initial={{ opacity: 0, y: reducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 150, damping: 20, delay: 3.15 }}>{fullName}</motion.p>
     <motion.p className="reveal-author" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-      transition={{ delay: 4.9, duration: .8 }}>{t('orphan')}: {author}</motion.p>
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 150, damping: 20, delay: 3.8 }}>{t('orphan')}: {author}</motion.p>
     <div className="reveal-particles" aria-hidden="true">
-      {Array.from({ length: 14 }, (_, index) => <i className={`reveal-particle reveal-particle--${index % 4}`}
-        key={index} style={{ left: `${8 + ((index * 37) % 84)}%`, animationDelay: `${(index % 7) * .32}s` }} />)}
+      {Array.from({ length: 14 }, (_, index) => <motion.i className={`reveal-particle reveal-particle--${index % 4}`}
+        key={index} style={{ left: `${8 + ((index * 37) % 84)}%` }}
+        initial={{ opacity: 0, y: -24, rotate: 0 }}
+        animate={reducedMotion ? { opacity: .5, y: 0 } : { opacity: [0, .8, 0], y: [0, 100], rotate: 115 }}
+        transition={reducedMotion ? { duration: .01 } : {
+          type: 'spring', stiffness: 24, damping: 9, delay: .5 + (index % 7) * .28,
+          repeat: Infinity, repeatDelay: 1.2 + (index % 4) * .25,
+        }} />)}
     </div>
     <div className="reveal-ornament reveal-ornament--bottom" aria-hidden="true" />
   </motion.div>
@@ -877,7 +1037,7 @@ function FinalReveal({ name, fullName, author, onSkip }: { name: string; fullNam
 function ResultsPage({ names }: { names: NameCard[] }) {
   const { t } = useTranslation()
   const familySettings = useContext(FamilySettingsContext)
-  const reducedMotion = useReducedMotion()
+  const { reducedMotion } = useAnimationPreferences()
   const [results, setResults] = useState<{
     winner: NameCard | null
     finalists: Array<{ name_id: string; votes: number }>
@@ -926,10 +1086,9 @@ function ResultsPage({ names }: { names: NameCard[] }) {
     context.fillText(winner.name, 600, 670)
     context.fillStyle = '#292721'
     context.font = '500 42px "Literata"'
-    context.fillText(t('fullName', { name: winner.name, father: familySettings.father_name }), 600, 760)
+    context.fillText(t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name }), 600, 760)
     context.fillStyle = '#716c60'
     context.font = '400 24px "Noto Sans"'
-    context.fillText(t('surname', { family: familySettings.family_name }), 600, 810)
     context.fillText(`${t('orphan')}: ${winner.author_name}`, 600, 920)
     canvas.toBlob((blob) => {
       if (!blob) return
@@ -942,21 +1101,21 @@ function ResultsPage({ names }: { names: NameCard[] }) {
   }
   return <div className="results-page"><div className="results-seal"><YurtMark /></div>
     <span className="eyebrow">{t('familyDecision')}</span><h1>{t('results')}</h1>
-    {winner ? <><div className="winner-name">{winner.name}</div><p className="winner-full">{t('fullName', { name: winner.name, father: familySettings.father_name })}</p>
-      <small>{t('surname', { family: familySettings.family_name })}</small><p className="winner-author">{t('orphan')}: {winner.author_name}</p>
+    {winner ? <><div className="winner-name">{winner.name}</div><p className="winner-full">{t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
+      <p className="winner-author">{t('orphan')}: {winner.author_name}</p>
       <div className="result-actions"><button className="button button--primary" onClick={() => void saveCard()}>{t('saveCard')}</button>
         {!reducedMotion && <button className="button button--quiet" onClick={() => { setReplayKey((key) => key + 1); setShowReveal(true) }}>{t('replay')}</button>}</div></>
       : <EmptyPage text={error ? t('resultsNotReady') : t('noNames')} />}
     <OrnamentLine />
-    <div className="result-stats"><span><strong>{results?.name_count ?? names.length}</strong>{t('countNames')}</span>
-      <span><strong>{results?.rating_count ?? 0}</strong>{t('countRatings')}</span>
-      <span><strong>{results?.comment_count ?? 0}</strong>{t('countComments')}</span></div>
+    <div className="result-stats"><span><strong><AnimatedNumber value={results?.name_count ?? names.length} replayKey={replayKey} /></strong>{t('countNames')}</span>
+      <span><strong><AnimatedNumber value={results?.rating_count ?? 0} replayKey={replayKey} /></strong>{t('countRatings')}</span>
+      <span><strong><AnimatedNumber value={results?.comment_count ?? 0} replayKey={replayKey} /></strong>{t('countComments')}</span></div>
     {results?.finalists.length ? <div className="final-tally">{results.finalists.map((entry) => {
       const name = names.find((item) => item.id === entry.name_id)
       return name && <div key={entry.name_id}><span>{name.name}</span><strong>{entry.votes}</strong></div>
     })}</div> : null}
     <AnimatePresence>{showReveal && winner && <FinalReveal key={replayKey} name={winner.name}
-      fullName={t('fullName', { name: winner.name, father: familySettings.father_name })}
+      fullName={t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name })}
       author={winner.author_name} onSkip={() => setShowReveal(false)} />}</AnimatePresence>
   </div>
 }
@@ -1112,8 +1271,139 @@ function ProfilePage({ profile, names, onProfile, onSignOut }: {
   </div>
 }
 
-function SettingsPage({ onNotice, onSettings }: {
+function AnimationDemo({ title, onReplay, children }: { title: string; onReplay: () => void; children: ReactNode }) {
+  const { t } = useTranslation()
+  return <section className="animation-demo">
+    <div className="animation-demo-heading"><h2>{title}</h2>
+      <button className="text-button" onClick={onReplay}>{t('replayAnimation')}</button></div>
+    <div className="animation-demo-stage">{children}</div>
+  </section>
+}
+
+function AnimationLab() {
+  const { t } = useTranslation()
+  const familySettings = useContext(FamilySettingsContext)
+  const { reducedMotion } = useAnimationPreferences()
+  const [replayKeys, setReplayKeys] = useState<Record<string, number>>({})
+  const [showDetail, setShowDetail] = useState(false)
+  const [screen, setScreen] = useState(false)
+  const [rating, setRating] = useState(2)
+  const [comparisonChoice, setComparisonChoice] = useState('')
+  const [welcomePreview, setWelcomePreview] = useState(false)
+  const [finalPreview, setFinalPreview] = useState(false)
+  const replay = (key: string) => setReplayKeys((current) => ({ ...current, [key]: (current[key] ?? 0) + 1 }))
+  const demoNames = ['Айару', 'Нұрислам', 'Әмина']
+  const spring = reducedMotion ? { duration: .01 } : { type: 'spring' as const, stiffness: 190, damping: 22 }
+  useEffect(() => {
+    if (!finalPreview) return
+    const timer = window.setTimeout(() => setFinalPreview(false), 6500)
+    return () => window.clearTimeout(timer)
+  }, [finalPreview, replayKeys.final])
+
+  return <div className="page-stack animation-lab">
+    <PageHeading eyebrow={t('organizerOnly')} title={t('animationLab')} />
+    <p className="muted">{t('animationLabIntro')}</p>
+    <div className="animation-lab-grid">
+      <AnimationDemo title={t('animationNavigation')} onReplay={() => setScreen((current) => !current)}>
+        <AnimatePresence mode="wait">
+          <motion.div key={String(screen)} className="lab-route-card"
+            initial={{ opacity: 0, x: reducedMotion ? 0 : 14 }} animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: reducedMotion ? 0 : -10 }} transition={spring}>
+            {screen ? t('animationTestTitle') : t('animationLab')}
+          </motion.div>
+        </AnimatePresence>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationCascade')} onReplay={() => replay('cascade')}>
+        <motion.div key={replayKeys.cascade ?? 0} className="lab-card-stack" initial="hidden" animate="show"
+          variants={{ hidden: {}, show: { transition: { staggerChildren: reducedMotion ? 0 : .05 } } }}>
+          {demoNames.map((name) => <motion.div className="lab-name-card" key={name}
+            variants={{ hidden: { opacity: 0, y: reducedMotion ? 0 : 10 }, show: { opacity: 1, y: 0, transition: spring } }}>{name}</motion.div>)}
+        </motion.div>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationShared')} onReplay={() => setShowDetail((value) => !value)}>
+        <AnimatePresence mode="sync">
+          {showDetail
+            ? <motion.div className="lab-detail" key="detail"><LetterName heading name="Айару" layoutId="lab-name" />
+              <button className="text-button" onClick={() => setShowDetail(false)}>{t('allNames')}</button></motion.div>
+            : <motion.div className="lab-card-stack" key="cards">
+              {demoNames.slice(0, 1).map((name) => <motion.button className="lab-name-card" key={name}
+                onClick={() => setShowDetail(true)} layoutId="lab-name">{name}</motion.button>)}
+            </motion.div>}
+        </AnimatePresence>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationLetters')} onReplay={() => replay('letters')}>
+        <LetterName key={replayKeys.letters ?? 0} name="Айару" />
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationRating')} onReplay={() => { setRating(0); window.setTimeout(() => setRating(4), 80) }}>
+        <div className="ornament-rating" role="group" aria-label={t('rating')}>
+          {[1, 2, 3, 4, 5].map((value) => <button key={value} className={value <= rating ? 'is-filled' : ''}
+            aria-label={`${value}`} aria-pressed={rating === value} onClick={() => {
+              setRating(value)
+              if ('vibrate' in navigator) navigator.vibrate?.(12)
+            }}><motion.span animate={{ scale: value === rating ? [1, 1.3, 1] : 1 }}
+              transition={{ type: 'spring', stiffness: 280, damping: 15 }}>◇</motion.span></button>)}
+        </div>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationCompare')} onReplay={() => { setComparisonChoice(''); replay('compare') }}>
+        <AnimatePresence mode="wait">
+          <motion.div className="compare-cards lab-compare" key={replayKeys.compare ?? 0}
+            initial={{ opacity: 0, y: reducedMotion ? 0 : 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring}>
+            {demoNames.slice(0, 2).map((name, index) => <motion.button key={name} className="compare-card"
+              whileHover={reducedMotion ? undefined : { y: -4 }}
+              animate={comparisonChoice ? name === comparisonChoice
+                ? { y: -14, scale: 1.03, opacity: .2 }
+                : { x: index === 0 ? -70 : 70, rotate: index === 0 ? -4 : 4, opacity: .2 }
+                : { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 }}
+              transition={spring} onClick={() => setComparisonChoice(name)}><strong>{name}</strong></motion.button>)}
+          </motion.div>
+        </AnimatePresence>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationWheel')} onReplay={() => replay('wheel')}>
+        <StageWheel key={replayKeys.wheel ?? 0} stage={['collect', 'shortlist', 'final', 'decision'][(replayKeys.wheel ?? 0) % 4]} />
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationCounter')} onReplay={() => replay('counter')}>
+        <strong className="lab-counter"><AnimatedNumber value={248} replayKey={replayKeys.counter ?? 0} /></strong>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationFeed')} onReplay={() => replay('feed')}>
+        <AnimatePresence><motion.div key={replayKeys.feed ?? 0} className="activity-item"
+          initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring}>
+          <span className="activity-marker" /><p>{t('activityNameAdded', { name: 'Әже', childName: 'Айару' })}</p>
+        </motion.div></AnimatePresence>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationSkeleton')} onReplay={() => replay('skeleton')}>
+        <div key={replayKeys.skeleton ?? 0} className="lab-skeleton-card">
+          <SkeletonLine className="skeleton-line--long" /><SkeletonLine />
+          <SkeletonLine className="skeleton-line--short" />
+        </div>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationWelcome')} onReplay={() => setWelcomePreview(true)}>
+        <button className="button button--quiet" onClick={() => setWelcomePreview(true)}>{t('replayAnimation')}</button>
+      </AnimationDemo>
+
+      <AnimationDemo title={t('animationFinal')} onReplay={() => setFinalPreview(true)}>
+        <button className="button button--primary" onClick={() => setFinalPreview(true)}>{t('replayAnimation')}</button>
+      </AnimationDemo>
+    </div>
+    {welcomePreview && <YurtWelcome onDone={() => setWelcomePreview(false)} />}
+    <AnimatePresence>{finalPreview && <FinalReveal key={replayKeys.final ?? 0} name={t('animationExampleName')}
+      fullName={t('fullName', { name: t('animationExampleName'), father: familySettings.father_name, family: familySettings.family_name })}
+      author={t('organizer')} onSkip={() => { setFinalPreview(false); replay('final') }} />}</AnimatePresence>
+  </div>
+}
+
+function SettingsPage({ onNotice, onSettings, forceAnimations, onForceAnimations }: {
   onNotice: (text: string) => void; onSettings: (settings: FamilySettings) => void
+  forceAnimations: boolean; onForceAnimations: (enabled: boolean) => void
 }) {
   const { t } = useTranslation()
   const [forName, setForName] = useState('')
@@ -1217,6 +1507,13 @@ function SettingsPage({ onNotice, onSettings }: {
   }
   return <div className="page-stack">
     <PageHeading eyebrow={t('organizerOnly')} title={t('settings')} />
+    <section className="settings-section animation-preferences">
+      <label className="animation-toggle">
+        <span><strong>{t('forceAnimations')}</strong><small>{t('animationLabIntro')}</small></span>
+        <input type="checkbox" checked={forceAnimations} onChange={(event) => onForceAnimations(event.target.checked)} />
+      </label>
+      <Link className="button button--quiet" to="/dev/animations"><Settings2 size={17} />{t('animationLab')}</Link>
+    </section>
     <section className="settings-section"><span className="eyebrow">{t('newParticipant')}</span><h2>{t('inviteCreate')}</h2>
       <form className="invite-form" onSubmit={(event) => void create(event)}>
         <label>{t('inviterName')}<input value={forName} onChange={(e) => setForName(e.target.value)} required /></label>
@@ -1298,7 +1595,7 @@ function JoinLanding() {
   }, [token])
   if (!supabase) return <ServiceUnavailable message="missingConfig" />
   if (!token) return <InvalidInvite />
-  if (!result || result.token !== token) return <div className="loading-screen"><YurtMark /></div>
+  if (!result || result.token !== token) return <LoadingScreen />
   if (result.error) return <ServiceUnavailable message="errorGeneric" />
   if (!result.invite) return <InvalidInvite />
   return <AuthScreen initialDisplayName={result.invite.for_name} initialRelation={result.invite.relation} />
@@ -1314,7 +1611,7 @@ function SetupLanding() {
     }).catch(() => setResult({ error: true }))
   }, [])
   if (!supabase) return <ServiceUnavailable message="missingConfig" />
-  if (!result) return <div className="loading-screen"><YurtMark /></div>
+  if (!result) return <LoadingScreen />
   if ('error' in result) return <ServiceUnavailable message="errorGeneric" />
   return result.available ? <AuthScreen setup /> : <SetupUnavailable />
 }
@@ -1351,15 +1648,33 @@ function InvalidInvite() {
 export default function App() {
   const { profile, setProfile, loading } = useFamilyAuth()
   const { i18n } = useTranslation()
+  const systemReducedMotion = useReducedMotion()
+  const [forceAnimations, setForceAnimations] = useState(() => localStorage.getItem('sabige-force-animations') === 'true')
   useEffect(() => {
     document.documentElement.lang = i18n.language === 'ru' ? 'ru' : 'kk'
   }, [i18n.language])
-  return <Routes>
+  useEffect(() => {
+    console.log('[animations] useReducedMotion():', systemReducedMotion)
+  }, [systemReducedMotion])
+  useEffect(() => {
+    localStorage.setItem('sabige-force-animations', String(forceAnimations))
+    document.documentElement.dataset.forceAnimations = String(forceAnimations)
+  }, [forceAnimations])
+  const preferences = useMemo(() => ({
+    reducedMotion: !forceAnimations && systemReducedMotion === true,
+    forceAnimations,
+    setForceAnimations,
+  }), [forceAnimations, systemReducedMotion])
+  return <AnimationPreferencesContext.Provider value={preferences}>
+    <MotionConfig reducedMotion={forceAnimations ? 'never' : 'user'}>
+    <Routes>
     <Route path="/login" element={profile ? <Navigate to="/" replace /> : <AuthScreen />} />
     <Route path="/join/:token" element={<JoinLanding />} />
     <Route path="/setup" element={<SetupLanding />} />
     <Route path="*" element={<Protected profile={profile} loading={loading}>
       {profile && <AppShell profile={profile} onProfile={setProfile} />}
     </Protected>} />
-  </Routes>
+    </Routes>
+    </MotionConfig>
+  </AnimationPreferencesContext.Provider>
 }
