@@ -1,0 +1,18 @@
+{
+  "name": "Сәбиге есім",
+  "short_name": "Есім",
+  "description": "Сәбиге есімді отбасымызбен бірге таңдаймыз.",
+  "lang": "kk",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4efe4",
+  "theme_color": "#f4efe4",
+  "icons": [
+    {
+      "src": "/shanyrak.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
