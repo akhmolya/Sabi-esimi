@@ -5,6 +5,10 @@ import './index.css'
 import './i18n'
 import App from './App.tsx'
 
+const savedDarkTheme = localStorage.getItem('sabige-dark') === 'true'
+document.documentElement.dataset.theme = savedDarkTheme ? 'dark' : 'light'
+document.querySelector('meta[name="theme-color"]')?.setAttribute('content', savedDarkTheme ? '#0A1B31' : '#B6E3FF')
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>

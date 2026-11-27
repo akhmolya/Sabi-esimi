@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion'
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Award, Check, ChevronRight, CircleUserRound,
@@ -8,6 +8,7 @@ import {
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { relations, supabase, type NameCard, type Profile, type Relation } from './lib/supabase'
+import { AmbientClouds, SkyScene } from './SkyScene'
 
 const relationKeys = ['relationMama', 'relationPapa', 'relationAta', 'relationAje', 'relationTate'] as const
 const stageKeys: Record<string, string> = {
@@ -177,6 +178,7 @@ function AuthScreen({ setup = false, initialDisplayName = '', initialRelation = 
   setup?: boolean; initialDisplayName?: string; initialRelation?: Relation
 }) {
   const { t, i18n } = useTranslation()
+  const { reducedMotion } = useAnimationPreferences()
   const navigate = useNavigate()
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
@@ -248,10 +250,7 @@ function AuthScreen({ setup = false, initialDisplayName = '', initialRelation = 
 
   return (
     <main className="auth-page">
-      <div className="auth-decoration" aria-hidden="true">
-        <span className="auth-sun" /><span className="auth-stitch auth-stitch--one" />
-        <span className="auth-stitch auth-stitch--two" /><YurtMark />
-      </div>
+      <SkyScene mode="auth" reducedMotion={reducedMotion} />
       <section className="auth-card">
         <Link className="brand-lockup" to="/"><YurtMark small /><span>{t('brand')}</span></Link>
         <span className="eyebrow">{setup ? t('setupHint') : invite ? t('invited') : t('topLabel')}</span>
@@ -422,6 +421,7 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     localStorage.setItem('sabige-dark', String(dark))
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0A1B31' : '#B6E3FF')
   }, [dark])
 
   const filtered = useMemo(() => {
@@ -463,6 +463,7 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
 
   return (
     <FamilySettingsContext.Provider value={familySettings}><div className="app-shell">
+      <AmbientClouds reducedMotion={reducedMotion} />
       <header className="topbar">
         <Link to="/" className="brand-lockup"><YurtMark small /><span>{t('brand')}</span></Link>
         <div className="topbar-right">
@@ -628,10 +629,28 @@ function NameCardView({ name }: { name: NameCard }) {
   const { t } = useTranslation()
   const familySettings = useContext(FamilySettingsContext)
   const { reducedMotion } = useAnimationPreferences()
+  function tiltCard(event: ReactPointerEvent<HTMLAnchorElement>) {
+    if (reducedMotion) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - bounds.left) / bounds.width
+    const y = (event.clientY - bounds.top) / bounds.height
+    event.currentTarget.style.setProperty('--tilt-x', `${(0.5 - y) * 12}deg`)
+    event.currentTarget.style.setProperty('--tilt-y', `${(x - 0.5) * 14}deg`)
+    event.currentTarget.style.setProperty('--shine-x', `${x * 100}%`)
+    event.currentTarget.style.setProperty('--shine-y', `${y * 100}%`)
+    event.currentTarget.style.setProperty('--shine-opacity', '.8')
+  }
+  function resetCardTilt(event: ReactPointerEvent<HTMLAnchorElement>) {
+    event.currentTarget.style.setProperty('--tilt-x', '0deg')
+    event.currentTarget.style.setProperty('--tilt-y', '0deg')
+    event.currentTarget.style.setProperty('--shine-x', '50%')
+    event.currentTarget.style.setProperty('--shine-y', '30%')
+    event.currentTarget.style.setProperty('--shine-opacity', '0')
+  }
   return <motion.div className="name-card-motion" whileHover={reducedMotion ? undefined : { y: -3 }}
     whileTap={reducedMotion ? undefined : { scale: .99 }}
     transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 240, damping: 20 }}>
-  <Link to={`/names/${name.id}`} className="name-card">
+  <Link to={`/names/${name.id}`} className="name-card" onPointerMove={tiltCard} onPointerLeave={resetCardTilt}>
     <div className="name-card-top"><LetterName name={name.name} layoutId={`family-name-${name.id}`} /><span className="rating-badge"><Star size={14} fill="currentColor" />{name.average_rating.toFixed(1)}</span></div>
     <p className="name-full">{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
     <div className="name-card-bottom"><span className="author-tag">{name.author_name} · {t(relationKeys[relations.indexOf(name.author_relation)])}</span>
@@ -1008,6 +1027,7 @@ function FinalReveal({ name, fullName, author, onSkip }: { name: string; fullNam
     transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 100, damping: 20 }}
     role="dialog" aria-modal="true" aria-label={t('familyDecision')}>
     <button className="reveal-skip" onClick={onSkip}>{t('revealSkip')}</button>
+    <SkyScene mode="reveal" reducedMotion={reducedMotion} />
     <div className="reveal-ornament reveal-ornament--top" aria-hidden="true" />
     <motion.div className="reveal-mark" initial={{ opacity: 0, scale: reducedMotion ? 1 : .88 }} animate={{ opacity: 1, scale: 1 }}
       transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 110, damping: 18, delay: .15 }}>
@@ -1079,22 +1099,27 @@ function ResultsPage({ names }: { names: NameCard[] }) {
     canvas.height = 1400
     const context = canvas.getContext('2d')
     if (!context) return
-    context.fillStyle = '#f4efe4'
+    const palette = getComputedStyle(document.documentElement)
+    const background = context.createLinearGradient(0, 0, canvas.width, canvas.height)
+    background.addColorStop(0, palette.getPropertyValue('--sky-top').trim())
+    background.addColorStop(.45, palette.getPropertyValue('--sky-mid').trim())
+    background.addColorStop(1, palette.getPropertyValue('--felt').trim())
+    context.fillStyle = background
     context.fillRect(0, 0, canvas.width, canvas.height)
-    context.strokeStyle = '#b28a4d'
+    context.strokeStyle = palette.getPropertyValue('--gold').trim()
     context.lineWidth = 2
     context.strokeRect(54, 54, 1092, 1292)
     context.strokeRect(74, 74, 1052, 1252)
     context.textAlign = 'center'
-    context.fillStyle = '#7d2d35'
+    context.fillStyle = palette.getPropertyValue('--blue').trim()
     context.font = '600 26px "Noto Sans"'
     context.fillText(t('familyDecision'), 600, 245)
     context.font = '500 102px "Literata"'
     context.fillText(winner.name, 600, 670)
-    context.fillStyle = '#292721'
+    context.fillStyle = palette.getPropertyValue('--ink').trim()
     context.font = '500 42px "Literata"'
     context.fillText(t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name }), 600, 760)
-    context.fillStyle = '#716c60'
+    context.fillStyle = palette.getPropertyValue('--muted').trim()
     context.font = '400 24px "Noto Sans"'
     context.fillText(`${t('orphan')}: ${winner.author_name}`, 600, 920)
     canvas.toBlob((blob) => {
