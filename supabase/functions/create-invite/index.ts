@@ -2,7 +2,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders, hashToken, json } from '../_shared/http.ts'
 
 const url = Deno.env.get('SUPABASE_URL')!
-const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } })
 
@@ -11,10 +10,17 @@ Deno.serve(async (request) => {
   if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' }, request)
   try {
     const authorization = request.headers.get('Authorization')
-    if (!authorization) return json(401, { error: 'unauthorized' }, request)
-    const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authorization } } })
-    const { data: { user }, error: userError } = await userClient.auth.getUser()
+    const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+    if (!accessToken) return json(401, { error: 'unauthorized' }, request)
+    const { data: { user }, error: userError } = await admin.auth.getUser(accessToken)
     if (userError || !user) return json(401, { error: 'unauthorized' }, request)
+    const { data: actor, error: actorError } = await admin.from('profiles')
+      .select('is_organizer,is_disabled').eq('id', user.id).maybeSingle()
+    if (actorError) {
+      console.error('Organizer check failed', actorError.message)
+      return json(500, { error: 'authorization_check_failed' }, request)
+    }
+    if (!actor?.is_organizer || actor.is_disabled) return json(403, { error: 'organizer_required' }, request)
 
     const body = await request.json() as { for_name?: string; relation?: string }
     const forName = body.for_name?.trim() ?? ''
