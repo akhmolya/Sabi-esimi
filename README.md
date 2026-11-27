@@ -69,7 +69,7 @@ public/
 supabase login
 supabase link --project-ref YOUR_PROJECT_ID
 supabase db push
-supabase secrets set APP_ORIGIN=http://localhost:5173
+supabase secrets set ALLOWED_ORIGINS=https://YOUR_PROJECT.vercel.app
 supabase functions deploy register
 supabase functions deploy validate-invite
 supabase functions deploy validate-setup
@@ -77,10 +77,19 @@ supabase functions deploy create-invite
 supabase functions deploy reset-password
 ```
 
-Перед production установите `APP_ORIGIN` на точный HTTPS origin сайта. Переменные
-`SUPABASE_URL`, `SUPABASE_ANON_KEY` и `SUPABASE_SERVICE_ROLE_KEY` доступны
-Edge Functions от Supabase. Проверяйте, что секретный ключ доступен только в
-Supabase Functions secrets, а не в браузере.
+`ALLOWED_ORIGINS` — список origin через запятую. Локальные адреса
+`http://localhost:5173` и `http://127.0.0.1:5173` разрешены автоматически.
+После деплоя задайте production-домен Vercel; дополнительные домены можно
+перечислить через запятую. Например, в PowerShell:
+
+```powershell
+npx.cmd supabase secrets set "ALLOWED_ORIGINS=https://YOUR_PROJECT.vercel.app,https://family.example.com"
+```
+
+Это можно задать и в Supabase Dashboard → Edge Functions → Secrets.
+Переменные `SUPABASE_URL`, `SUPABASE_ANON_KEY` и `SUPABASE_SERVICE_ROLE_KEY`
+доступны Edge Functions от Supabase. Проверяйте, что секретный ключ доступен
+только в Supabase Functions secrets, а не в браузере.
 
 `supabase/config.toml` выключает signup на уровне Supabase Auth; также проверьте
 переключатель публичной регистрации в Dashboard. Это независимый от интерфейса
@@ -124,7 +133,7 @@ npm run lint
 Для Netlify используйте build command `npm run build`, publish directory `dist`
 и правило SPA rewrite `/* /index.html 200`. Установите эти же две публичные
 переменные сборки. После деплоя добавьте production URL в Supabase Auth
-Redirect URLs и обновите `APP_ORIGIN`.
+Redirect URLs и в секрет `ALLOWED_ORIGINS`.
 
 ## Безопасность и данные
 

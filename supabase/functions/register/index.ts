@@ -8,8 +8,8 @@ const loginPattern = /^[a-zA-Zа-яА-ЯёЁәғқңөұүһіӘҒҚҢӨҰҮҺІ
 const validRelations = new Set(['mama', 'papa', 'ata', 'aje', 'tate'])
 
 Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
-  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(request) })
+  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' }, request)
 
   let createdUserId: string | null = null
   try {
@@ -23,11 +23,11 @@ Deno.serve(async (request) => {
     const relation = body.relation ?? ''
     if (!loginPattern.test(login) || password.length < 6 || password.length > 128 ||
       displayName.length < 1 || displayName.length > 60 || !validRelations.has(relation)) {
-      return json(400, { error: 'invalid_registration_details' })
+      return json(400, { error: 'invalid_registration_details' }, request)
     }
     const bootstrap = body.bootstrap === true
     if (!bootstrap && (!body.token || body.token.length < 32 || body.token.length > 256)) {
-      return json(400, { error: 'invalid_invite' })
+      return json(400, { error: 'invalid_invite' }, request)
     }
 
     const email = `${login.toLocaleLowerCase()}@sabige.local`
@@ -37,7 +37,7 @@ Deno.serve(async (request) => {
       email_confirm: true,
       user_metadata: { login },
     })
-    if (createError) return json(409, { error: 'login_unavailable' })
+    if (createError) return json(409, { error: 'login_unavailable' }, request)
     createdUserId = userData.user.id
 
     const tokenHash = bootstrap ? null : await hashToken(body.token!)
@@ -54,15 +54,15 @@ Deno.serve(async (request) => {
       if (rollbackError) console.error('Registration rollback failed', rollbackError.message)
       createdUserId = null
       const code = profileError.message.includes('bootstrap_closed') ? 409 : 400
-      return json(code, { error: profileError.message.includes('bootstrap_closed') ? 'bootstrap_closed' : 'invalid_invite' })
+      return json(code, { error: profileError.message.includes('bootstrap_closed') ? 'bootstrap_closed' : 'invalid_invite' }, request)
     }
-    return json(201, { ok: true })
+    return json(201, { ok: true }, request)
   } catch (error) {
     if (createdUserId) {
       const { error: rollbackError } = await admin.auth.admin.deleteUser(createdUserId)
       if (rollbackError) console.error('Registration rollback failed', rollbackError.message)
     }
     console.error('Registration request failed', error)
-    return json(500, { error: 'registration_failed' })
+    return json(500, { error: 'registration_failed' }, request)
   }
 })

@@ -7,19 +7,19 @@ const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } })
 
 Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
-  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(request) })
+  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' }, request)
   try {
     const authorization = request.headers.get('Authorization')
-    if (!authorization) return json(401, { error: 'unauthorized' })
+    if (!authorization) return json(401, { error: 'unauthorized' }, request)
     const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authorization } } })
     const { data: { user }, error: userError } = await userClient.auth.getUser()
-    if (userError || !user) return json(401, { error: 'unauthorized' })
+    if (userError || !user) return json(401, { error: 'unauthorized' }, request)
 
     const body = await request.json() as { for_name?: string; relation?: string }
     const forName = body.for_name?.trim() ?? ''
     if (!forName || forName.length > 60 || !['mama', 'papa', 'ata', 'aje', 'tate'].includes(body.relation ?? '')) {
-      return json(400, { error: 'invalid_invite_details' })
+      return json(400, { error: 'invalid_invite_details' }, request)
     }
     const randomBytes = crypto.getRandomValues(new Uint8Array(32))
     const token = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -31,12 +31,11 @@ Deno.serve(async (request) => {
     })
     if (error) {
       console.error('Invite creation rejected', error.message)
-      return json(403, { error: 'organizer_required' })
+      return json(403, { error: 'organizer_required' }, request)
     }
-    const origin = Deno.env.get('APP_ORIGIN') ?? request.headers.get('origin') ?? ''
-    return json(201, { url: `${origin.replace(/\/$/, '')}/join/${token}` })
+    return json(201, { token }, request)
   } catch (error) {
     console.error('Invite creation failed', error)
-    return json(500, { error: 'invite_creation_failed' })
+    return json(500, { error: 'invite_creation_failed' }, request)
   }
 })

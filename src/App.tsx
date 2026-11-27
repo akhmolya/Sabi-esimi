@@ -1444,10 +1444,11 @@ function SettingsPage({ onNotice, onSettings, forceAnimations, onForceAnimations
     const { data, error } = await supabase.functions.invoke('create-invite', { body: { for_name: forName.trim(), relation } })
     setBusy(false)
     if (error) { onNotice(error.message); return }
-    if (!data?.url) { onNotice(t('errorGeneric')); return }
-    setInviteUrl(data.url)
+    if (typeof data?.token !== 'string') { onNotice(t('errorGeneric')); return }
+    const url = new URL(`/join/${encodeURIComponent(data.token)}`, window.location.origin).toString()
+    setInviteUrl(url)
     try {
-      await navigator.clipboard.writeText(data.url)
+      await navigator.clipboard.writeText(url)
       onNotice(t('inviteCopied'))
     } catch (clipboardError) {
       onNotice(clipboardError instanceof Error ? clipboardError.message : t('errorGeneric'))

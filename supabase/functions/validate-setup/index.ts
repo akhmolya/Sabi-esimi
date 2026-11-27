@@ -6,12 +6,12 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
 })
 
 Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
-  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(request) })
+  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' }, request)
   const { count, error } = await admin.from('profiles').select('id', { count: 'exact', head: true })
   if (error) {
     console.error('Bootstrap availability check failed', error)
-    return json(500, { error: 'setup_check_failed' })
+    return json(500, { error: 'setup_check_failed' }, request)
   }
-  return json(200, { available: count === 0 })
+  return json(200, { available: count === 0 }, request)
 })
