@@ -421,7 +421,6 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     localStorage.setItem('sabige-dark', String(dark))
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0A1B31' : '#B6E3FF')
   }, [dark])
 
   const filtered = useMemo(() => {
@@ -1099,27 +1098,22 @@ function ResultsPage({ names }: { names: NameCard[] }) {
     canvas.height = 1400
     const context = canvas.getContext('2d')
     if (!context) return
-    const palette = getComputedStyle(document.documentElement)
-    const background = context.createLinearGradient(0, 0, canvas.width, canvas.height)
-    background.addColorStop(0, palette.getPropertyValue('--sky-top').trim())
-    background.addColorStop(.45, palette.getPropertyValue('--sky-mid').trim())
-    background.addColorStop(1, palette.getPropertyValue('--felt').trim())
-    context.fillStyle = background
+    context.fillStyle = '#f4efe4'
     context.fillRect(0, 0, canvas.width, canvas.height)
-    context.strokeStyle = palette.getPropertyValue('--gold').trim()
+    context.strokeStyle = '#b28a4d'
     context.lineWidth = 2
     context.strokeRect(54, 54, 1092, 1292)
     context.strokeRect(74, 74, 1052, 1252)
     context.textAlign = 'center'
-    context.fillStyle = palette.getPropertyValue('--blue').trim()
+    context.fillStyle = '#7d2d35'
     context.font = '600 26px "Noto Sans"'
     context.fillText(t('familyDecision'), 600, 245)
     context.font = '500 102px "Literata"'
     context.fillText(winner.name, 600, 670)
-    context.fillStyle = palette.getPropertyValue('--ink').trim()
+    context.fillStyle = '#292721'
     context.font = '500 42px "Literata"'
     context.fillText(t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name }), 600, 760)
-    context.fillStyle = palette.getPropertyValue('--muted').trim()
+    context.fillStyle = '#716c60'
     context.font = '400 24px "Noto Sans"'
     context.fillText(`${t('orphan')}: ${winner.author_name}`, 600, 920)
     canvas.toBlob((blob) => {
@@ -1324,7 +1318,7 @@ function AnimationLab() {
   const [welcomePreview, setWelcomePreview] = useState(false)
   const [finalPreview, setFinalPreview] = useState(false)
   const replay = (key: string) => setReplayKeys((current) => ({ ...current, [key]: (current[key] ?? 0) + 1 }))
-  const demoNames = ['Айару', 'Нұрислам', 'Әмина']
+  const demoNames = ['Айару', 'Әмина']
   const spring = reducedMotion ? { duration: .01 } : { type: 'spring' as const, stiffness: 190, damping: 22 }
   useEffect(() => {
     if (!finalPreview) return
