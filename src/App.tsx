@@ -9,6 +9,8 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import { useTranslation } from 'react-i18next'
 import { relations, supabase, type NameCard, type Profile, type Relation } from './lib/supabase'
 import { AmbientClouds, SkyScene } from './SkyScene'
+import { UserAvatar, UserAvatarProvider } from './UserAvatar'
+import { useUserAvatarDirectory } from './UserAvatarContext'
 
 const relationKeys = ['relationMama', 'relationPapa', 'relationAta', 'relationAje', 'relationTate'] as const
 const stageKeys: Record<string, string> = {
@@ -320,13 +322,19 @@ function YurtWelcome({ onDone }: { onDone?: () => void }) {
   </main>
 }
 
-function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profile: Profile) => void }) {
+function AppShell(props: { profile: Profile; onProfile: (profile: Profile) => void }) {
+  return <UserAvatarProvider><AppShellContent {...props} /></UserAvatarProvider>
+}
+
+function AppShellContent({ profile, onProfile }: { profile: Profile; onProfile: (profile: Profile) => void }) {
   const { t } = useTranslation()
   const location = useLocation()
   const navigate = useNavigate()
   const { reducedMotion, forceAnimations, setForceAnimations } = useAnimationPreferences()
   const [names, setNames] = useState<NameCard[]>([])
-  const [events, setEvents] = useState<Array<{ id: string; text: string; created_at: string }>>([])
+  const [events, setEvents] = useState<Array<{
+    id: string; actor_id: string | null; actor_name: string | null; text: string; created_at: string
+  }>>([])
   const [stage, setStage] = useState('upcoming')
   const [familySettings, setFamilySettings] = useState(defaultFamilySettings)
   const [search, setSearch] = useState('')
@@ -355,7 +363,7 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
   const refreshEvents = useCallback(async () => {
     if (!supabase) return
     const { data, error } = await supabase.from('events')
-      .select('id,event_type,created_at,actor:profiles!events_actor_id_fkey(display_name,relation),subject:names!events_name_id_fkey(name,archived)')
+      .select('id,actor_id,event_type,created_at,actor:profiles!events_actor_id_fkey(display_name,relation),subject:names!events_name_id_fkey(name,archived)')
       .order('created_at', { ascending: false }).limit(50)
     if (error) { setNotice(error.message); return }
     setEvents((data ?? []).filter((event) => {
@@ -367,11 +375,14 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
       const subject = event.subject as unknown as { name: string; archived: boolean } | null
       const relation = actor ? t(relationKeys[relations.indexOf(actor.relation)]) : ''
       const eventText = event.event_type === 'name_added'
-        ? t('activityNameAdded', { name: actor?.display_name ?? '', childName: subject?.name ?? '' })
+        ? t('activityNameAdded', { name: actor?.display_name ?? '', relation, childName: subject?.name ?? '' })
         : event.event_type === 'comment_added'
           ? t('activityCommentAdded', { name: actor?.display_name ?? '', relation, childName: subject?.name ?? '' })
           : t('activityUpdate')
-      return { id: event.id, text: eventText, created_at: event.created_at }
+      return {
+        id: event.id, actor_id: event.actor_id, actor_name: actor?.display_name ?? null,
+        text: eventText, created_at: event.created_at,
+      }
     }))
   }, [t])
 
@@ -470,8 +481,12 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
             <Moon size={18} />
           </button>
           {profile.is_organizer && <Link className="top-settings" to="/settings"><Settings2 size={17} />{t('settings')}</Link>}
-          <Link to="/profile" className="user-chip"><span className="avatar"><MemberAvatar profile={profile} /></span>
-            <span>{profile.display_name}</span></Link>
+          <div className="user-chip">
+            <UserAvatar userId={profile.id} size={44} fallbackName={profile.display_name} />
+            <Link to="/profile" className="user-chip-label"><strong>{profile.display_name}</strong>
+              <small>· {t(relationKeys[relations.indexOf(profile.relation)])}</small>
+            </Link>
+          </div>
         </div>
       </header>
       <main className="main-content">
@@ -553,7 +568,8 @@ function StageWheel({ stage }: { stage: string }) {
 }
 
 function HomePage({ profile, names, events, stage, stageLabel, stageLink, stageEnd, onSuggest }: {
-  profile: Profile; names: NameCard[]; events: Array<{ id: string; text: string; created_at: string }>
+  profile: Profile; names: NameCard[]
+  events: Array<{ id: string; actor_id: string | null; actor_name: string | null; text: string; created_at: string }>
   stage: string; stageLabel: string; stageLink: string; stageEnd: Date | null
   onSuggest: () => void
 }) {
@@ -571,9 +587,16 @@ function HomePage({ profile, names, events, stage, stageLabel, stageLink, stageE
     ? Math.max(0, Math.ceil((stageEnd.getTime() - now) / 86_400_000)) : null
   return <div className="page-stack">
     <section className="welcome-row">
-      <div><span className="eyebrow">{now ? new Intl.DateTimeFormat(i18n.language === 'ru' ? 'ru-KZ' : 'kk-KZ',
-        { dateStyle: 'full', timeZone: 'Asia/Almaty' }).format(new Date(now)) : ''}</span>
-        <h1>{t('hello', { name: profile.display_name })}</h1><p className="muted">{t('settingIntro')}</p></div>
+      <div className="welcome-greeting">
+        <UserAvatar userId={profile.id} size={40} fallbackName={profile.display_name} />
+        <div className="welcome-greeting-copy">
+          <span className="eyebrow">{now ? new Intl.DateTimeFormat(i18n.language === 'ru' ? 'ru-KZ' : 'kk-KZ',
+            { dateStyle: 'full', timeZone: 'Asia/Almaty' }).format(new Date(now)) : ''}</span>
+          <h1>{t('hello', { name: profile.display_name })}</h1>
+          <p className="user-relation">{t(relationKeys[relations.indexOf(profile.relation)])}</p>
+          <p className="muted">{t('settingIntro')}</p>
+        </div>
+      </div>
       <StageWheel stage={stage} />
     </section>
     <section className="stage-card">
@@ -613,7 +636,10 @@ function HomePage({ profile, names, events, stage, stageLabel, stageLink, stageE
         initial={{ opacity: 0, y: reducedMotion ? 0 : -12 }} animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: reducedMotion ? 0 : -8 }}
         transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 220, damping: 24 }}>
-        <span className="activity-marker" /><p>{event.text}</p><time>{new Intl.DateTimeFormat(i18n.language === 'ru' ? 'ru-KZ' : 'kk-KZ', { hour: '2-digit', minute: '2-digit' }).format(new Date(event.created_at))}</time>
+        {event.actor_id
+          ? <UserAvatar userId={event.actor_id} size={40} fallbackName={event.actor_name ?? undefined} />
+          : <span className="activity-marker" />}
+        <p>{event.text}</p><time>{new Intl.DateTimeFormat(i18n.language === 'ru' ? 'ru-KZ' : 'kk-KZ', { hour: '2-digit', minute: '2-digit' }).format(new Date(event.created_at))}</time>
       </motion.div>)}</AnimatePresence></div> : <p className="muted small-copy">{t('noEvents')}</p>}
     </section>
     {unrated > 0 && <Link className="nudge-card" to="/names"><span><Award size={21} /></span><strong>{t('unrated', { count: unrated })}</strong><ArrowRight size={18} /></Link>}
@@ -652,7 +678,10 @@ function NameCardView({ name }: { name: NameCard }) {
   <Link to={`/names/${name.id}`} className="name-card" onPointerMove={tiltCard} onPointerLeave={resetCardTilt}>
     <div className="name-card-top"><LetterName name={name.name} layoutId={`family-name-${name.id}`} /><span className="rating-badge"><Star size={14} fill="currentColor" />{name.average_rating.toFixed(1)}</span></div>
     <p className="name-full">{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
-    <div className="name-card-bottom"><span className="author-tag">{name.author_name} · {t(relationKeys[relations.indexOf(name.author_relation)])}</span>
+    <div className="name-card-bottom"><span className="author-chip">
+      <UserAvatar userId={name.author_id} size={36} fallbackName={name.author_name} />
+      <span className="author-tag">{name.author_name} · {t(relationKeys[relations.indexOf(name.author_relation)])}</span>
+    </span>
       <span className="rating-count">{name.my_rating && <span className="rated-mark"><Check size={13} />{t('youRated')}</span>}
         <MessageCircle size={14} />{name.comment_count}</span></div>
   </Link></motion.div>
@@ -852,12 +881,17 @@ function NameDetailPage({ name, profile, onNotice }: {
   return <div className="page-stack detail-page">
     <Link className="back-link" to="/names"><ArrowLeft size={17} />{t('allNames')}</Link>
     <section className="name-hero">
-      <span className="eyebrow">{t('orphan')}: {name.author_name} · {t(relationKeys[relationIndex])}</span>
+      <div className="name-author-line"><UserAvatar userId={name.author_id} size={40} fallbackName={name.author_name} />
+        <span className="eyebrow">{t('orphan')}: {name.author_name} · {t(relationKeys[relationIndex])}</span></div>
       <LetterName heading name={name.name} layoutId={`family-name-${name.id}`} /><p>{t('fullName', { name: name.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
       <div className="name-meta"><span><Star size={16} fill="currentColor" />{name.average_rating.toFixed(1)} · {name.rating_count}</span><span>{name.comment_count} {t('comments').toLocaleLowerCase()}</span></div>
     </section>
-    <section className="detail-panel"><span className="eyebrow">{t('reason')}</span><p className="detail-why">{name.why}</p>
-      {name.meaning && <><span className="eyebrow">{t('meaning')}</span><p>{name.meaning}</p></>}</section>
+    <section className="detail-panel">
+      <div className="detail-why-author"><UserAvatar userId={name.author_id} size={56} fallbackName={name.author_name} />
+        <span className="detail-why-identity"><strong>{name.author_name}</strong>
+          <small>{t(relationKeys[relationIndex])}</small></span></div>
+      <span className="eyebrow">{t('reason')}</span><p className="detail-why">{name.why}</p>
+      {name.meaning && <><span className="eyebrow meaning-subhead">{t('meaning')}</span><p>{name.meaning}</p></>}</section>
     <section className="detail-panel"><span className="eyebrow">{t('nicknames')}</span>
       <div className="detail-chips">{details.nicknames.map((item) => <span key={item}>{item}</span>)}</div>
       <div className="detail-add-row"><input value={detailDraft.nickname} placeholder={t('addNickname')}
@@ -885,7 +919,7 @@ function NameDetailPage({ name, profile, onNotice }: {
       <form className="comment-form" onSubmit={(event) => void comment(event)}><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('writeComment')} maxLength={1000} />
         <button className="button button--primary" disabled={busy || !draft.trim()}>{t('send')}</button></form>
       <div className="comment-list">{comments.map((item) => <article className="comment" key={item.id}>
-        <span className="avatar avatar--small">{item.display_name.slice(0, 1)}</span><div className="comment-body"><strong>{item.display_name} · {t(relationKeys[relations.indexOf(item.relation)])}</strong>
+        <UserAvatar userId={item.author_id} size={44} fallbackName={item.display_name} /><div className="comment-body"><strong>{item.display_name} · {t(relationKeys[relations.indexOf(item.relation)])}</strong>
           {editing === item.id ? <><textarea value={editBody} onChange={(event) => setEditBody(event.target.value)} />
             <button className="text-button" onClick={() => void saveComment(item.id)}>{t('save')}</button>
             <button className="text-button" onClick={() => setEditing('')}>{t('cancel')}</button></>
@@ -1018,7 +1052,10 @@ function FinalPage({ onNotice }: { onNotice: (text: string) => void }) {
   </div>
 }
 
-function FinalReveal({ name, fullName, author, onSkip }: { name: string; fullName: string; author: string; onSkip: () => void }) {
+function FinalReveal({ name, fullName, author, authorId = null, authorRelation, onSkip }: {
+  name: string; fullName: string; author: string; authorId?: string | null
+  authorRelation?: Relation; onSkip: () => void
+}) {
   const { t } = useTranslation()
   const { reducedMotion } = useAnimationPreferences()
   const letters = Array.from(name)
@@ -1044,8 +1081,11 @@ function FinalReveal({ name, fullName, author, onSkip }: { name: string; fullNam
     </motion.div>
     <motion.p className="reveal-full-name" initial={{ opacity: 0, y: reducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }}
       transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 150, damping: 20, delay: 3.15 }}>{fullName}</motion.p>
-    <motion.p className="reveal-author" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 150, damping: 20, delay: 3.8 }}>{t('orphan')}: {author}</motion.p>
+    <motion.div className="reveal-author" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+      transition={reducedMotion ? { duration: .01 } : { type: 'spring', stiffness: 150, damping: 20, delay: 3.8 }}>
+      <UserAvatar userId={authorId} size={28} fallbackName={author} />
+      <span>{t('orphan')}: {author}{authorRelation ? ` · ${t(relationKeys[relations.indexOf(authorRelation)])}` : ''}</span>
+    </motion.div>
     <div className="reveal-particles" aria-hidden="true">
       {Array.from({ length: 14 }, (_, index) => <motion.i className={`reveal-particle reveal-particle--${index % 4}`}
         key={index} style={{ left: `${8 + ((index * 37) % 84)}%` }}
@@ -1128,7 +1168,10 @@ function ResultsPage({ names }: { names: NameCard[] }) {
   return <div className="results-page"><div className="results-seal"><YurtMark /></div>
     <span className="eyebrow">{t('familyDecision')}</span><h1>{t('results')}</h1>
     {winner ? <><div className="winner-name">{winner.name}</div><p className="winner-full">{t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name })}</p>
-      <p className="winner-author">{t('orphan')}: {winner.author_name}</p>
+      <div className="winner-author-row">
+        <UserAvatar userId={winner.author_id} size={72} fallbackName={winner.author_name} />
+        <p className="winner-author">{t('orphan')}: {winner.author_name} · {t(relationKeys[relations.indexOf(winner.author_relation)])}</p>
+      </div>
       <div className="result-actions"><button className="button button--primary" onClick={() => void saveCard()}>{t('saveCard')}</button>
         {!reducedMotion && <button className="button button--quiet" onClick={() => { setReplayKey((key) => key + 1); setShowReveal(true) }}>{t('replay')}</button>}</div></>
       : <EmptyPage text={error ? t('resultsNotReady') : t('noNames')} />}
@@ -1142,28 +1185,16 @@ function ResultsPage({ names }: { names: NameCard[] }) {
     })}</div> : null}
     <AnimatePresence>{showReveal && winner && <FinalReveal key={replayKey} name={winner.name}
       fullName={t('fullName', { name: winner.name, father: familySettings.father_name, family: familySettings.family_name })}
-      author={winner.author_name} onSkip={() => setShowReveal(false)} />}</AnimatePresence>
+      author={winner.author_name} authorId={winner.author_id} authorRelation={winner.author_relation}
+      onSkip={() => setShowReveal(false)} />}</AnimatePresence>
   </div>
-}
-
-function MemberAvatar({ profile, fallback, large = false }: { profile: Profile; fallback?: string; large?: boolean }) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    let active = true
-    if (!supabase || !profile.avatar_url) { setUrl(''); return }
-    void supabase.storage.from('avatars').createSignedUrl(profile.avatar_url, 3600).then(({ data, error }) => {
-      if (active && !error) setUrl(data.signedUrl)
-    })
-    return () => { active = false }
-  }, [profile.avatar_url])
-  return url ? <img className={large ? 'avatar-image avatar-image--large' : 'avatar-image'} src={url} alt="" />
-    : fallback ?? profile.display_name.slice(0, 1)
 }
 
 function ProfilePage({ profile, names, onProfile, onSignOut }: {
   profile: Profile; names: NameCard[]; onProfile: (profile: Profile) => void; onSignOut: () => void
 }) {
   const { t, i18n } = useTranslation()
+  const { updateProfile: updateAvatarProfile } = useUserAvatarDirectory()
   const [displayName, setDisplayName] = useState(profile.display_name)
   const [relation, setRelation] = useState(profile.relation)
   const [error, setError] = useState('')
@@ -1185,11 +1216,11 @@ function ProfilePage({ profile, names, onProfile, onSignOut }: {
       const bitmap = await createImageBitmap(file)
       const side = Math.min(bitmap.width, bitmap.height)
       const canvas = document.createElement('canvas')
-      canvas.width = 400
-      canvas.height = 400
+      canvas.width = 512
+      canvas.height = 512
       const context = canvas.getContext('2d')
       if (!context) { bitmap.close(); throw new Error(t('photoProcessError')) }
-      context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 400, 400)
+      context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 512, 512)
       bitmap.close()
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.84))
       if (!blob) throw new Error(t('photoProcessError'))
@@ -1212,6 +1243,8 @@ function ProfilePage({ profile, names, onProfile, onSignOut }: {
     setPhotoBusy(false)
     if (profileError) { setError(profileError.message); return }
     onProfile(data as Profile)
+    try { await updateAvatarProfile(data as Profile, true) }
+    catch (caught) { setError(caught instanceof Error ? caught.message : t('errorGeneric')); return }
     setCroppedPhoto(null)
     setPhotoPreview('')
     setError(t('saved'))
@@ -1224,6 +1257,8 @@ function ProfilePage({ profile, names, onProfile, onSignOut }: {
       .update({ avatar_url: null }).eq('id', profile.id).select().single()
     if (profileError) { setError(profileError.message); return }
     onProfile(data as Profile)
+    try { await updateAvatarProfile(data as Profile, true) }
+    catch (caught) { setError(caught instanceof Error ? caught.message : t('errorGeneric')); return }
     setError(t('saved'))
   }
   async function save(event: FormEvent) {
@@ -1233,6 +1268,8 @@ function ProfilePage({ profile, names, onProfile, onSignOut }: {
       .update({ display_name: displayName.trim(), relation }).eq('id', profile.id).select().single()
     if (updateError) { setError(updateError.message); return }
     onProfile(data as Profile)
+    try { await updateAvatarProfile(data as Profile) }
+    catch (caught) { setError(caught instanceof Error ? caught.message : t('errorGeneric')); return }
     setError(t('saved'))
   }
   async function changePassword(event: FormEvent) {
@@ -1249,9 +1286,11 @@ function ProfilePage({ profile, names, onProfile, onSignOut }: {
   return <div className="page-stack">
     <PageHeading eyebrow={t('familyMember')} title={t('profileTitle')} />
     <form className="profile-form" onSubmit={(event) => void save(event)}>
-      <div className="profile-avatar"><span className="avatar avatar--large">{photoPreview
-        ? <img className="avatar-image avatar-image--large" src={photoPreview} alt="" /> : <MemberAvatar profile={profile} large fallback={displayName.slice(0, 1)} />}</span>
-        <span>{profile.is_organizer ? t('organizer') : profile.login}</span></div>
+      <div className="profile-avatar"><UserAvatar userId={profile.id} size={128}
+        fallbackName={displayName} previewUrl={photoPreview || undefined} />
+        <span className="profile-avatar-label"><strong>{displayName}</strong>
+          <small>{t(relationKeys[relations.indexOf(profile.relation)])}</small>
+          <small>{profile.is_organizer ? t('organizer') : profile.login}</small></span></div>
       <input key={inputKey} id="avatar-file" className="visually-hidden" type="file" accept="image/*"
         onChange={(event) => void preparePhoto(event.target.files?.[0])} />
       {croppedPhoto ? <div className="photo-actions">
@@ -1401,7 +1440,8 @@ function AnimationLab() {
       <AnimationDemo title={t('animationFeed')} onReplay={() => replay('feed')}>
         <AnimatePresence><motion.div key={replayKeys.feed ?? 0} className="activity-item"
           initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring}>
-          <span className="activity-marker" /><p>{t('activityNameAdded', { name: 'Әже', childName: 'Айару' })}</p>
+          <UserAvatar userId={null} size={28} fallbackName="Әже" />
+          <p>{t('activityNameAdded', { name: 'Әже', relation: t('relationAje'), childName: 'Айару' })}</p>
         </motion.div></AnimatePresence>
       </AnimationDemo>
 
@@ -1432,9 +1472,13 @@ function SettingsPage({ onNotice, onSettings, forceAnimations, onForceAnimations
   forceAnimations: boolean; onForceAnimations: (enabled: boolean) => void
 }) {
   const { t } = useTranslation()
+  const { profiles: userProfiles } = useUserAvatarDirectory()
   const [forName, setForName] = useState('')
   const [relation, setRelation] = useState<Relation>('aje')
-  const [invites, setInvites] = useState<Array<{ id: string; for_name: string; relation: Relation; used_at: string | null; revoked_at: string | null }>>([])
+  const [invites, setInvites] = useState<Array<{
+    id: string; for_name: string; relation: Relation; used_by: string | null
+    used_at: string | null; revoked_at: string | null
+  }>>([])
   const [participants, setParticipants] = useState<Array<Pick<Profile, 'id' | 'display_name' | 'relation' | 'is_organizer' | 'is_disabled'>>>([])
   const [inviteUrl, setInviteUrl] = useState('')
   const [temporaryPassword, setTemporaryPassword] = useState('')
@@ -1443,7 +1487,7 @@ function SettingsPage({ onNotice, onSettings, forceAnimations, onForceAnimations
   const load = useCallback(async () => {
     if (!supabase) return
     const [inviteResult, participantResult, settingsResult] = await Promise.all([
-      supabase.from('invites').select('id,for_name,relation,used_at,revoked_at').order('created_at', { ascending: false }),
+      supabase.from('invites').select('id,for_name,relation,used_by,used_at,revoked_at').order('created_at', { ascending: false }),
       supabase.from('profiles').select('id,display_name,relation,is_organizer,is_disabled').order('created_at'),
       supabase.from('settings').select('family_name,father_name,shortlist_size,comparisons_per_day,collect_start,collect_end,shortlist_start,shortlist_end,final_start,final_end,runoff_start,runoff_end,emergency_stage').eq('singleton', true).single(),
     ])
@@ -1556,12 +1600,17 @@ function SettingsPage({ onNotice, onSettings, forceAnimations, onForceAnimations
         <button className="text-button" onClick={() => setTemporaryPassword('')}>{t('cancel')}</button></div>}
     </section>
     <section className="settings-section"><div className="section-heading"><h2>{t('invitations')}</h2><span className="muted">{invites.length}</span></div>
-      <div className="invite-list">{invites.map((invite) => <div className="invite-row" key={invite.id}>
-        <span className="avatar avatar--small">{invite.for_name.slice(0, 1)}</span>
-        <div className="invite-person"><strong>{invite.for_name}</strong><small>{t(relationKeys[relations.indexOf(invite.relation)])}</small></div>
-        <span className={`invite-status ${inviteStatus(invite) === t('invitePending') ? 'is-pending' : ''}`}>{inviteStatus(invite)}</span>
-        {!invite.used_at && !invite.revoked_at && <button className="text-button" onClick={() => void revoke(invite.id)}>{t('revokeInvite')}</button>}
-      </div>)}</div>
+      <div className="invite-list">{invites.map((invite) => {
+        const registered = invite.used_by ? userProfiles.get(invite.used_by) : undefined
+        const personName = registered?.display_name ?? invite.for_name
+        const personRelation = registered?.relation ?? invite.relation
+        return <div className="invite-row" key={invite.id}>
+          <UserAvatar userId={invite.used_by} size={44} fallbackName={personName} />
+          <div className="invite-person"><strong>{personName}</strong><small>{t(relationKeys[relations.indexOf(personRelation)])}</small></div>
+          <span className={`invite-status ${inviteStatus(invite) === t('invitePending') ? 'is-pending' : ''}`}>{inviteStatus(invite)}</span>
+          {!invite.used_at && !invite.revoked_at && <button className="text-button" onClick={() => void revoke(invite.id)}>{t('revokeInvite')}</button>}
+        </div>
+      })}</div>
     </section>
     <section className="settings-section"><span className="eyebrow">{t('familySettings')}</span>
       <form className="family-settings-form" onSubmit={(event) => void saveSettings(event)}>
@@ -1590,7 +1639,7 @@ function SettingsPage({ onNotice, onSettings, forceAnimations, onForceAnimations
     </section>
     <section className="settings-section"><div className="section-heading"><h2>{t('participantList')}</h2><span className="muted">{participants.length}</span></div>
       <div className="participant-list">{participants.map((member) => <div className="participant-row" key={member.id}>
-        <span className="avatar avatar--small">{member.display_name.slice(0, 1)}</span>
+        <UserAvatar userId={member.id} size={44} fallbackName={member.display_name} />
         <div className="invite-person"><strong>{member.display_name}</strong><small>{t(relationKeys[relations.indexOf(member.relation)])}
           {member.is_organizer ? ` · ${t('organizer')}` : ''}{member.is_disabled ? ` · ${t('inviteRevoked')}` : ''}</small></div>
         <button className="text-button" onClick={() => void resetPassword(member)}>{t('resetPassword')}</button>
