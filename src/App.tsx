@@ -356,12 +356,16 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
   const refreshEvents = useCallback(async () => {
     if (!supabase) return
     const { data, error } = await supabase.from('events')
-      .select('id,event_type,created_at,actor:profiles!events_actor_id_fkey(display_name,relation),subject:names!events_name_id_fkey(name)')
-      .order('created_at', { ascending: false }).limit(7)
+      .select('id,event_type,created_at,actor:profiles!events_actor_id_fkey(display_name,relation),subject:names!events_name_id_fkey(name,archived)')
+      .order('created_at', { ascending: false }).limit(50)
     if (error) { setNotice(error.message); return }
-    setEvents((data ?? []).map((event) => {
+    setEvents((data ?? []).filter((event) => {
+      if (event.event_type !== 'name_added' && event.event_type !== 'comment_added') return true
+      const subject = event.subject as unknown as { name: string; archived: boolean } | null
+      return subject !== null && !subject.archived
+    }).slice(0, 7).map((event) => {
       const actor = event.actor as unknown as { display_name: string; relation: Relation } | null
-      const subject = event.subject as unknown as { name: string } | null
+      const subject = event.subject as unknown as { name: string; archived: boolean } | null
       const relation = actor ? t(relationKeys[relations.indexOf(actor.relation)]) : ''
       const eventText = event.event_type === 'name_added'
         ? t('activityNameAdded', { name: actor?.display_name ?? '', childName: subject?.name ?? '' })
@@ -378,7 +382,10 @@ function AppShell({ profile, onProfile }: { profile: Profile; onProfile: (profil
     const client = supabase
     if (!client) return
     const channel = client.channel('family-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'names' }, () => void refresh())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'names' }, () => {
+        void refresh()
+        void refreshEvents()
+      })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, () => {
         void refresh()
         void refreshEvents()
